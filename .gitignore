@@ -1,0 +1,13 @@
+# data and caches are never committed (COG-BCI is ~32 GB; get it from Zenodo 7413650)
+.venv/
+cache/
+data/
+*.zip
+*.set
+*.fdt
+*.mat
+__pycache__/
+*.pyc
+results_pilot/
+results/preprocess_stdout.txt
+results/train_*.log

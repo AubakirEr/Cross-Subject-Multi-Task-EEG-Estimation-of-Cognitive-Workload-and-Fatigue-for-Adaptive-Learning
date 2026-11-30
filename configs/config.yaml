@@ -1,0 +1,89 @@
+# ---------------------------------------------------------------------------
+# Configuration of the whole pipeline. Every script reads this file.
+# Paths are relative to the repository root unless absolute.
+# ---------------------------------------------------------------------------
+
+data:
+  # Folder that contains sub-XX folders and/or sub-XX.zip archives of COG-BCI
+  # (Zenodo record 7413650). Both layouts sub-XX/ses-S1 and sub-XX/sub-XX/ses-S1
+  # are recognised; if a needed file is missing on disk it is read from the zip.
+  root: "../"
+  extra_zip_dirs: ["../zip file"]
+  meta_dir: "data_meta"          # KSS.txt, RSME.txt, notebook.mat, triggerlist.txt
+  cache_dir: "cache"             # preprocessed epochs (*.npz), ~130 MB per subject
+  # DATA INTEGRITY (checked with CRC32 of the .fdt files inside the local zips):
+  # the local archives of sub-17, 18, 19, 20, 21, 22, 23, 24, 27 contain byte-identical EEG
+  # (one recording copied 9 times; their sizes also differ from the Zenodo originals), and
+  # session S1 of sub-28 is byte-identical to S1 of sub-25. Keeping duplicates would put the
+  # same EEG in train and test. We keep one copy (sub-17) and drop sub-28/S1 -> 21 subjects.
+  # With fresh archives from Zenodo, restore all 29 subjects here.
+  # 21 unique subjects are available: [1..16, 17, 25, 26, 28, 29].
+  # Run reported in the paper (time budget on 30.11.2026): first 10 subjects.
+  subjects: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+  duplicate_subjects_excluded: [18, 19, 20, 21, 22, 23, 24, 27]
+  exclude_sessions: {28: [1]}
+  sessions: [1, 2, 3]
+
+preprocess:
+  drop_channels: ["ECG1", "Cz"]  # ECG is not EEG; Cz is absent for sub-01..09
+  # Prefrontal channels dominated by eye blinks (no EOG channel exists for regression/ICA
+  # labelling). Pilot (sub-01/03/12): with them, 150 uV rejection removed up to 97% of
+  # epochs; see README "Deviations". Removing them leaves 58 channels.
+  ocular_channels: ["Fp1", "Fp2", "AF7", "AF8"]
+  # Not recorded under the same label for every subject: sub-17/25/26/28/29 have
+  # F9/F10/P9/P10 instead of FT9/FT10/TP10/CP5. Dropped so that all 29 subjects share
+  # exactly the same montage -> 54 channels in the end.
+  inconsistent_channels: ["FT9", "FT10", "TP10", "CP5"]
+  l_freq: 1.0
+  h_freq: 40.0
+  notch: 50.0
+  reference: "average"
+  sfreq: 128                     # resampling frequency, Hz
+  epoch_len_s: 4.0               # non-overlapping epochs
+  reject_ptp_uv: 150.0           # drop epoch if peak-to-peak > 150 uV on any channel
+  workload:
+    # N-back: label 0 = 0-back, 1 = 1-back, 2 = 2-back
+    files: {zeroBACK: 0, oneBACK: 1, twoBACK: 2}
+    block_gap_s: 6.0             # trial onsets further apart than this start a new block
+    trial_len_s: 2.0             # 500 ms digit + 1500 ms blank
+  fatigue:
+    # PVT time-on-task: first `window_s` of the task = 0 (alert), last `window_s` = 1 (fatigued)
+    file: PVT
+    window_s: 180.0
+
+features:
+  bands: {theta: [4, 8], alpha: [8, 13], beta: [13, 30]}
+  welch_win_s: 2.0
+  welch_overlap: 0.5
+
+cv:
+  scheme: "groupkfold"           # "loso" or "groupkfold" (groupkfold used: compute budget)
+  n_splits: 5                    # used only for groupkfold
+  split_seed: 42                 # subject -> fold assignment, identical for all methods/seeds
+  n_val_subjects: 2              # validation subjects taken from the training fold (early stopping)
+
+train:
+  seeds: [0, 1, 2]
+  device: "cuda"                 # falls back to cpu if CUDA is unavailable
+  batch_size: 64                 # multi-task: 32 workload + 32 fatigue epochs per batch
+  lr: 0.001
+  max_epochs: 40
+  patience: 8
+  amp: false                     # mixed precision was slower on this GPU (benchmarked)
+  eegnet: {F1: 8, D: 2, F2: 16, kernel_length: 64, dropout: 0.25}
+  lam: 1.0                       # loss = CE_workload + lam * CE_fatigue
+
+baselines:
+  lr: {C: 1.0, max_iter: 1000}
+  svm: {C: 1.0, gamma: "scale"}
+
+# Methods (names are used verbatim in results/per_subject.csv)
+methods:
+  main: ["LR", "SVM", "EEGNet-ST", "MT-EEGNet-SN"]
+  ablation: ["MT-EEGNet (no SN)", "EEGNet-ST-SN (no fatigue head)",
+             "MT-EEGNet-SN lam=0.25", "MT-EEGNet-SN lam=0.5", "MT-EEGNet-SN lam=2.0"]
+
+stats:
+  n_boot: 10000
+  ci: 0.95
+  boot_seed: 0

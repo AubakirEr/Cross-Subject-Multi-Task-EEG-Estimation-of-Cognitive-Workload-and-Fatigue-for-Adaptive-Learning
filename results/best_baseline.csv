@@ -1,0 +1,3 @@
+task,method,balanced_accuracy_mean
+fatigue,SVM,0.5781951840460906
+workload,LR,0.43976642970430424
